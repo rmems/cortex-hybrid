@@ -95,7 +95,7 @@ jobs:
           echo "base_ref=${base}" >> "${GITHUB_OUTPUT}"
 
       - name: Sync release commits and issues to Linear
-        uses: linear/linear-release-action@d4af10092984f9bc6d5efa075b242bdf01333463 # v0
+        uses: linear/linear-release-action@cfd42077dccdc0c26a38589934e2aa11046f57b7 # v0
         with:
           access_key: ${{ secrets.LINEAR_ACCESS_KEY }}
           command: sync
@@ -106,7 +106,7 @@ jobs:
 
       - name: Complete release in Linear
         if: github.event_name == 'release'
-        uses: linear/linear-release-action@d4af10092984f9bc6d5efa075b242bdf01333463 # v0
+        uses: linear/linear-release-action@cfd42077dccdc0c26a38589934e2aa11046f57b7 # v0
         with:
           access_key: ${{ secrets.LINEAR_ACCESS_KEY }}
           command: complete
