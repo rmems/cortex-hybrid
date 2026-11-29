@@ -61,7 +61,7 @@ jobs:
     - name: Install llvm-tools-preview
       run: rustup component add llvm-tools-preview
     - name: Install cargo-llvm-cov
-      uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f
+      uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83
       with:
         tool: cargo-llvm-cov
     - name: Generate coverage report
@@ -192,7 +192,7 @@ jobs:
       if: steps.baseline.outputs.tag != ''
     - name: Install cargo-semver-checks
       if: steps.baseline.outputs.tag != ''
-      uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f
+      uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83
       with:
         tool: cargo-semver-checks
     - name: Semver check
@@ -223,7 +223,7 @@ jobs:
       with:
         key: reviewdog
     - name: Setup reviewdog
-      uses: reviewdog/action-setup@2660e4749f699f106ebbff78ea5422cba61f1f0f
+      uses: reviewdog/action-setup@c8ee765df8bb3b0f9234cf628b1d19c0d46332fb
     # The hard clippy gate lives in `build`; `|| true` only keeps comment
     # delivery problems from failing the PR.
     - name: Clippy with reviewdog (PR comments)
