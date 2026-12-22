@@ -1302,8 +1302,8 @@ fn neuromod_adapter_rejects_blank_lif_neurons() {
         .expect("rejected");
     assert!(err.to_string().contains("neuron 3"), "{err}");
 
-    // neuromod integrates `|stimulus|`, so a negative-only neuron receives
-    // non-positive current and never reaches threshold either.
+    // Magnitude mode integrates `|stimulus| * weight`, so a negative-only
+    // neuron cannot reach threshold through input drive.
     let mut negative = neuromod::SpikingNetwork::with_dimensions(8, 0, 8);
     for (i, neuron) in negative.neurons.iter_mut().enumerate() {
         neuron.weights[i] = if i == 3 { -1.0 } else { 1.0 };
@@ -1389,6 +1389,27 @@ fn neuromod_learning_state(net: &NeuromodNetwork) -> String {
 
 #[cfg(feature = "neuromod")]
 #[test]
+fn neuromod_adapter_checks_negative_weights_by_stimulus_mode() {
+    use neuromod::{SpikingNetwork, StimulusMode};
+
+    let network = |mode| {
+        let mut network = SpikingNetwork::with_dimensions(1, 0, 1);
+        network.stimulus_mode = mode;
+        network.neurons[0].weights[0] = -1.0;
+        network
+    };
+    assert!(matches!(
+        NeuromodNetwork::from_network(network(StimulusMode::Magnitude)),
+        Err(CortexError::InvalidConfig(_))
+    ));
+    let mut signed = NeuromodNetwork::from_network(network(StimulusMode::Signed))
+        .expect("signed mode can drive the neuron")
+        .with_seed(0x5EED);
+    assert!(neuromod_spike_counts(&mut signed, &[1.0], 50)[0] > 0);
+}
+
+#[cfg(feature = "neuromod")]
+#[test]
 fn neuromod_adapter_step_frozen_preserves_learning_state() {
     // Before neuromod 0.7 the adapter delegated `step_frozen` to `step`, so a
     // held-out `forward_frozen` kept advancing eligibility traces (#92).
@@ -1416,6 +1437,39 @@ fn neuromod_adapter_step_frozen_preserves_learning_state() {
     // Control: a learning-enabled step with the same input does move traces.
     net.step(&[1.0; 8]).unwrap();
     assert_ne!(neuromod_learning_state(&net), before);
+}
+
+#[cfg(feature = "neuromod")]
+#[test]
+fn neuromod_adapter_frozen_ticks_advance_refractory_state() {
+    for seed in [None, Some(7)] {
+        let mut net = NeuromodNetwork::new(1, 0, 1).unwrap();
+        net.set_seed(seed);
+        let neuron = &mut net.network_mut().neurons[0];
+        neuron.pinned = true;
+        neuron.threshold = 0.05;
+        neuron.refractory_steps = 1;
+
+        let drive = &[1.0];
+        assert_eq!(net.step(drive).unwrap().spikes, [0]);
+        assert_eq!(net.network().neurons[0].refractory_remaining, 1);
+        let learning_before = neuromod_learning_state(&net);
+        let before_error = serde_json::to_string(net.network()).unwrap();
+
+        assert!(matches!(
+            net.step_frozen(&[]),
+            Err(CortexError::InputLengthMismatch { .. })
+        ));
+        assert_eq!(serde_json::to_string(net.network()).unwrap(), before_error);
+
+        assert!(net.step_frozen(drive).unwrap().spikes.is_empty());
+        assert_eq!(net.network().neurons[0].refractory_remaining, 0);
+        assert_eq!(net.step_frozen(drive).unwrap().spikes, [0]);
+        assert_eq!(net.network().neurons[0].refractory_remaining, 1);
+        assert!(net.step_frozen(drive).unwrap().spikes.is_empty());
+        assert_eq!(net.step_frozen(drive).unwrap().spikes, [0]);
+        assert_eq!(neuromod_learning_state(&net), learning_before);
+    }
 }
 
 /// `SpikingNetwork` is not `Clone`; its serde checkpoint is the supported copy.

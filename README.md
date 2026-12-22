@@ -132,7 +132,7 @@ by cross-crate parity tests in hybrid-fusion's `smoke/cortex-neuromod` package
 | `SnnEncoder` / `SnnDecoder` | ANN→SNN stimulus encoding and SNN→ANN readout (`RateEncoder`, `SpikeCountDecoder` defaults). |
 | `SnnStepOutput` / `SnnCapabilities` | Per-tick spike output and backend capability reporting for orchestrators (e.g. `hybrid-fusion`). |
 | `SpikingMoeRouter` | Composes `MoeRouter` gate scores with an `SnnBackend`: encode → step → decode → deterministic top-k. Replaces the removed embedded `RoutingMode::SpikingSim`. |
-| `NeuromodNetwork` | `neuromod`-feature adapter over `neuromod::SpikingNetwork` (LIF + Izhikevich, R-STDP). One LIF neuron per channel; `new` seeds identity wiring so every channel can spike. Frozen eval uses neuromod 0.7's `step_frozen`; `with_seed` routes stepping through `step_with_rng` / `step_frozen_with_rng` for deterministic replay (`capabilities().caller_rng` is `true` only then). |
+| `NeuromodNetwork` | `neuromod`-feature adapter over `neuromod::SpikingNetwork` (LIF + Izhikevich, R-STDP). One LIF neuron per channel; `new` seeds identity wiring so every channel can spike. Frozen eval uses `SpikingNetwork::step_frozen`; `with_seed` routes stepping through `step_with_rng` / `step_frozen_with_rng` for deterministic replay (`capabilities().caller_rng` is `true` only then). |
 | `AxonEncoder` | `axon-encoder`-feature adapter over any `axon_encoder::Encoder` (rate, latency, delta, predictive, population). Each spike contributes `+1.0`/`-1.0` to its channel per tick; repeated spikes accumulate. |
 
 ```toml
@@ -444,7 +444,7 @@ fn main() -> cortex_hybrid::Result<()> {
 
 ## Status
 
-Rust edition 2024, MSRV 1.97.1 (default, `candle` and `burn` features; `neuromod` needs 1.98.1, `axon-encoder` needs 1.99.0). Development toolchain is pinned to 1.99.0. Public API is pre-1.0.
+Rust edition 2024, MSRV 1.97.1 for the default, `candle`, `burn` and `neuromod` builds. The `axon-encoder` feature needs 1.99.0. Development toolchain is pinned to 1.99.0. Public API is pre-1.0.
 
 Linked work, not implemented by the boundary-reset docs:
 

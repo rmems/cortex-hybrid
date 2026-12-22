@@ -13,7 +13,7 @@
 //! [`NeuromodNetwork::modulators`] or step the wrapped network directly via
 //! [`NeuromodNetwork::network_mut`].
 //!
-//! `step_frozen` maps onto neuromod 0.7's `SpikingNetwork::step_frozen`, which
+//! `step_frozen` maps onto `SpikingNetwork::step_frozen`, which
 //! runs the full runtime pipeline but leaves weights, eligibility traces, LIF
 //! thresholds/decay, and the stored modulators bit-for-bit unchanged. With a
 //! seed installed ([`NeuromodNetwork::with_seed`] / [`NeuromodNetwork::set_seed`])
@@ -28,7 +28,7 @@
 
 use super::{SnnBackend, SnnCapabilities, SnnStepOutput};
 use crate::error::{CortexError, Result};
-use neuromod::{NeuroModulators, SeedableRng, SpikingNetwork, StdRng};
+use neuromod::{NeuroModulators, SeedableRng, SpikingNetwork, StdRng, StimulusMode};
 
 /// Caller-owned RNG for deterministic replay: the seed is kept so
 /// [`SnnBackend::reset`] can rewind the stream to it.
@@ -47,6 +47,9 @@ impl SeededRng {
 }
 
 /// [`SnnBackend`] over `neuromod::SpikingNetwork` (LIF + Izhikevich banks).
+///
+/// Frozen evaluation advances LIF refractory countdowns across ticks while
+/// preserving the learning state restored by neuromod's frozen step.
 pub struct NeuromodNetwork {
     network: SpikingNetwork,
     /// Modulator frame applied to every `step`/`step_frozen` call.
@@ -91,13 +94,10 @@ impl NeuromodNetwork {
     ///
     /// Same one-LIF-per-channel requirement as [`Self::new`]. Every LIF neuron
     /// must also have finite weights on the channels the engine integrates,
-    /// `weights[..weights.len().min(num_channels)]`, with at least one of them
-    /// strictly positive. The engine skips channels past a short vector (so a
-    /// sparse checkpoint is fine as long as a present weight can drive the
-    /// neuron), takes `|stimulus|` (so a negative-only neuron receives
-    /// non-positive current), and (because the renormalization pass skips a
-    /// blank neuron) cannot bootstrap a neuron with no positive weight through
-    /// STDP: such a channel would be permanently silent.
+    /// `weights[..weights.len().min(num_channels)]`. At least one weight in
+    /// that range must be positive in magnitude mode or nonzero in signed
+    /// mode, where the engine uses the weight's absolute value. A short
+    /// weight vector is accepted when a present weight can drive the neuron.
     pub fn from_network(network: SpikingNetwork) -> Result<Self> {
         Self::checked(network)
     }
@@ -121,12 +121,14 @@ impl NeuromodNetwork {
                     "neuromod SpikingNetwork LIF neuron {idx} has a non-finite weight on channel {ch}; it would poison the membrane potential"
                 )));
             }
-            // The engine integrates `|stimulus| * weight`, so only a strictly
-            // positive weight can ever drive the membrane toward threshold.
-            if !in_range.iter().any(|w| *w > 0.0) {
+            if !in_range.iter().any(|w| match network.stimulus_mode {
+                StimulusMode::Magnitude => *w > 0.0,
+                StimulusMode::Signed => *w != 0.0,
+            }) {
                 return Err(CortexError::InvalidConfig(format!(
-                    "neuromod SpikingNetwork LIF neuron {idx} has no positive weight on channels 0..{} (of {channels}), so channel {idx} can never spike; seed its weights (e.g. via network_mut()) before wrapping it",
-                    in_range.len()
+                    "neuromod SpikingNetwork LIF neuron {idx} has no weight that can drive it in {:?} mode on channels 0..{} (of {channels}); seed its weights (e.g. via network_mut()) before wrapping it",
+                    network.stimulus_mode,
+                    in_range.len(),
                 )));
             }
         }
@@ -218,7 +220,19 @@ impl SnnBackend for NeuromodNetwork {
             }
             None => self.network.step_frozen(stimulus, &self.modulators),
         };
-        Self::into_output(result)
+        let output = Self::into_output(result)?;
+
+        // neuromod restores the pre-tick countdown after a frozen step.
+        // Consume one tick from that state, then arm the LIF neurons that fired.
+        let neurons = &mut self.network.neurons;
+        for neuron in neurons.iter_mut() {
+            neuron.refractory_remaining = neuron.refractory_remaining.saturating_sub(1);
+        }
+        for &id in &output.spikes {
+            let neuron = &mut neurons[id];
+            neuron.refractory_remaining = neuron.refractory_steps;
+        }
+        Ok(output)
     }
 
     fn reset(&mut self) {

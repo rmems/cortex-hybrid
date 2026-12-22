@@ -31,15 +31,12 @@ Drift between the two is prevented mechanically, not by prose: the mapping
 below is the record, and hybrid-fusion's
 `smoke/cortex-neuromod/tests/snn_contract_parity.rs` (CI: the smoke package
 runs in both of hybrid-fusion's CI jobs) drives the **same seeded inputs**
-through both trait sets. Agreement is asserted exactly where the contracts
-must agree, and every intentional difference is asserted, so a difference can
-only enter through an edited test that names it. **Scope of the gate:** the
-smoke package pins this crate by git rev, so the gate proves agreement with
-*that rev* — a change to this crate's side of the contract is invisible to
-the gate until the pin moves. Any change to a shared contract must therefore
-ship with a mapping-doc update, extended parity tests, and a pin bump in the
-same PR series; a green gate against a stale pin only proves agreement with
-the pinned tree.
+through both trait sets. The tests assert shared behavior and the intentional
+differences exercised by that harness. **Scope of the gate:** the smoke
+package uses the published cortex-hybrid 0.2 series and neuromod 0.7. Its
+results apply to that dependency set. A change to a shared contract must
+ship with a mapping-doc update, extended parity tests, and a dependency update
+that exercises the changed behavior in the same PR series.
 
 ## Mapping
 
@@ -59,18 +56,17 @@ the pinned tree.
 | `SpikingMoeRouter<B, E, D>` over the concrete `MoeRouter` | `SpikingExpertRouter<R, S, E, D>` over any `ExpertRouter` | same pipeline: gate scores → encode → step → decode → additive spike boost → top-k |
 | `DEFAULT_SPIKE_BOOST = 1.0`, `with_spike_boost` (finite, ≥ 0) | identical | shared routing constant and validation |
 | `MoeOutput { expert_weights, selected_experts, hidden: Vec<f32> }` | `SpikingRouteOutput { route, fired_neurons, num_neurons, hidden_gain: f32 }` | same boosted softmax weights and selection; scaled hidden state here, scalar gain there (plus entropy and fired IDs there) |
-| `NeuromodNetwork` (`new(num_lif, num_izh, num_channels)`, `from_network`, `with_seed`) | `NeuromodSnn` (`with_seed(channels, neurons, seed)`, `identity_wired(channels, seed)`, `reseed`) | both wrap `neuromod` 0.7; wiring/reset differences below |
+| `NeuromodNetwork` (`new(num_lif, num_izh, num_channels)`, `from_network`, `with_seed`) | `NeuromodSnn` (`with_seed(channels, neurons, seed)`, `identity_wired(channels, seed)`, `reseed`) | cortex-hybrid wraps `neuromod` 0.8 and hybrid-fusion wraps 0.7. Callers of `NeuromodNetwork::from_network` need a 0.8 `SpikingNetwork`. |
 | `AxonEncoder` (`axon-encoder` feature) | — | cortex-hybrid-only; no counterpart, out of parity scope |
 | `CortexError::{SnnBackend, SnnChannelMismatch, SnnNan, SnnInvalidStimulus, SnnSpikeOutOfRange, SnnDuplicateSpike, InputLengthMismatch, SnnReadoutLength, SnnInvalidReadout}` | `HybridError::{SnnStep, ConfigMismatch, NonFinite, SnnSpikeOutOfRange, SnnDuplicateSpike, InputLengthMismatch, SnnInvalidReadout}` | same failure conditions except the ±Inf stimulus policy (item 6); both hosts reject NaN before the tick and validate spikes/readouts after it. `neuromod::StepError` mapping: here `InputLenMismatch` → `InputLengthMismatch` and `NonFiniteStimulus` → `SnnInvalidStimulus`, the rest stay `SnnBackend` (RM-2364); hybrid-fusion maps `InputLenMismatch` → `InputLengthMismatch` and every other variant, `NonFiniteStimulus` included, to `SnnStep` |
 
 ## Intentional differences
 
-Each difference below is **asserted by the parity tests where it is
-externally observable** through both crates' public APIs. The one exception
-is the hybrid-fusion half of item 5: its rejection path is `pub(crate)` and
-its public constructors cannot produce a dead network, so the tests assert
+The parity tests assert differences observable through both crates' public
+APIs within the harness's dependency set. For item 5, the parity tests cover
 this crate's public rejection and hybrid-fusion's in-crate tests cover its
-own side; this document records the boundary.
+private rejection path. Item 7 describes a neuromod 0.8 behavior outside the
+current harness's coverage.
 
 1. **Width axes.** Here `channels()` is the whole width contract — the
    adapter requires **one LIF neuron per channel**
@@ -120,6 +116,16 @@ own side; this document records the boundary.
    preflight here, backend preflight there), in the error variant, and in
    whether the encoder consumes a tick. The parity tests assert all three.
 
+7. **Frozen refractory timing.** With neuromod 0.8, cortex-hybrid advances
+   the LIF refractory countdown during frozen evaluation while preserving
+   learning state. For example, a neuron with `refractory_steps = 1` skips
+   the next frozen tick after it spikes. hybrid-fusion's `NeuromodSnn` uses
+   neuromod 0.7, which has no refractory hold. A configured hold can change
+   per-tick spike counts and routing boosts. The default period is zero.
+   The pinned smoke harness uses cortex-hybrid 0.2 and neuromod 0.7, so it
+   cannot exercise the 0.8 behavior. The cortex-hybrid regression
+   `neuromod_adapter_frozen_ticks_advance_refractory_state` covers it locally.
+
 ## Fix parity (#91–#93)
 
 All four fixes exist on **both** sides; the parity tests keep it that way:
@@ -138,12 +144,9 @@ All four fixes exist on **both** sides; the parity tests keep it that way:
   ANN↔SNN step contract or that this crate is ANN-only. cortex-hybrid is
   deliberately ANN+SNN capable; that is why this module exists.
 - A change to one contract that should apply to both must now say so: edit
-  both crates, both mapping documents, extend the parity tests, and **bump
-  hybrid-fusion's smoke pin** when this crate's behavior changes — the gate
-  only tests the pinned rev — or explicitly record a new intentional
-  difference in both documents.
-- hybrid-fusion's `smoke/cortex-neuromod` package pins this crate by git rev
-  (RM-2208 bumped it past the #91–#93 fix series) and runs the parity tests
-  against that pin in CI; keep the pinned rev buildable with the `neuromod`
-  feature. A green gate against a stale pin only proves agreement with the
-  pinned tree, not with this crate's `main`.
+  both crates and both mapping documents, extend the parity tests, and update
+  hybrid-fusion's smoke dependencies to exercise the changed behavior. Record
+  intentional differences in both documents.
+- hybrid-fusion's `smoke/cortex-neuromod` package runs parity tests in CI
+  against its pinned dependencies. A green gate validates the Cortex version
+  selected by that harness.
