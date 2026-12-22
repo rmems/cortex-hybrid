@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- MoE loading requires a unique `ffn_gate_inp.weight` or `moe.gate.weight` in the first routing layer. Dense `ffn_gate.weight` tensors can no longer select experts (RM-2812 / #190).
+
 ### Packaging
 
 - Crate version set to 0.3.0 (unreleased) so `cargo semver-checks` against the `v0.2.0` baseline accepts the breaking `MissingStageBinding.stage_id` field addition required by #106 and the `#[non_exhaustive]` / constructor break required by #104.
