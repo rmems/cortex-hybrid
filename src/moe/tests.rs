@@ -86,14 +86,18 @@ fn dense_sim_gate_scores_match_marked_cells() {
     let gate_bytes: Vec<u8> = gate.iter().flat_map(|value| value.to_le_bytes()).collect();
     let path = write_temp_file(&build_real_size_checkpoint(gate_bytes), "dense-marker");
 
-    let model =
-        MoeRouter::load_with_mode(path.to_str().unwrap(), 8, 1, RoutingMode::DenseSim).unwrap();
-    for dim in [0usize, 7, EMBEDDING_DIM - 1] {
-        let mut embedding = vec![0.0f32; EMBEDDING_DIM];
-        embedding[dim] = 1.0;
-        let scores = model.gate_scores(&embedding).unwrap();
-        let expected: Vec<f32> = (0..8).map(|e| (100 * e + dim) as f32).collect();
-        assert_eq!(scores, expected, "input e_{dim}");
+    // Checkpoint scores use full rows even when the expert count does not divide the width.
+    for count in [8, 3] {
+        let model =
+            MoeRouter::load_with_mode(path.to_str().unwrap(), count, 1, RoutingMode::DenseSim)
+                .unwrap();
+        for dim in [0usize, 7, EMBEDDING_DIM - 1] {
+            let mut embedding = vec![0.0f32; EMBEDDING_DIM];
+            embedding[dim] = 1.0;
+            let scores = model.gate_scores(&embedding).unwrap();
+            let expected: Vec<f32> = (0..count).map(|e| (100 * e + dim) as f32).collect();
+            assert_eq!(scores, expected, "{count} experts, input e_{dim}");
+        }
     }
 
     let _ = remove_file(path);
@@ -150,6 +154,29 @@ fn load_with_empty_path_still_defaults_to_dense_sim_stub_router() {
     let model = MoeRouter::load("", 8, 2).unwrap();
     assert!(!model.is_loaded());
     assert_eq!(model.routing_mode(), RoutingMode::DenseSim);
+}
+
+#[test]
+fn synthetic_router_covers_both_ends_of_each_uneven_partition() {
+    let model = MoeRouter::load("", 3, 1).unwrap();
+    // Chunk lengths 683, 683, 682 put dimensions 2046 and 2047 in expert 2.
+    for (dim, expert) in [
+        (0, 0),
+        (2047, 2),
+        (682, 0),
+        (683, 1),
+        (1365, 1),
+        (1366, 2),
+        (2046, 2),
+    ] {
+        let mut embedding = vec![0.0; EMBEDDING_DIM];
+        embedding[dim] = 1.0;
+        let out = model.forward(&embedding).unwrap();
+        assert_eq!(out.selected_experts, [expert], "e_{dim}");
+        let mut expected = [0.0; 3];
+        expected[expert] = 1.0;
+        assert_eq!(model.gate_scores(&embedding).unwrap(), expected, "e_{dim}");
+    }
 }
 
 #[test]

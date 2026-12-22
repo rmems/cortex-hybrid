@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Synthetic MoE routing now distributes leftover dimensions to the first experts, matching `hybrid-fusion` (RM-2815 / #191). With 2048 dimensions and three experts, a one-hot input at index 2047 now selects expert 2 instead of tying at zero and selecting expert 0. Divisible widths and checkpoint-backed scores are unchanged.
 - MoE loading requires a unique `ffn_gate_inp.weight` or `moe.gate.weight` in the first routing layer. Dense `ffn_gate.weight` tensors can no longer select experts (RM-2812 / #190).
 
 ### Packaging
