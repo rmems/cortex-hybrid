@@ -444,7 +444,7 @@ fn main() -> cortex_hybrid::Result<()> {
 
 ## Status
 
-Rust edition 2024, MSRV 1.97.1 for the default, `candle` and `burn` builds. The `axon-encoder` feature needs 1.99.0. Development toolchain is pinned to 1.99.0. Public API is pre-1.0.
+Rust edition 2024, MSRV 1.97.1 for the default, `candle`, `burn` and `neuromod` builds. The `axon-encoder` feature needs 1.99.0. Development toolchain is pinned to 1.99.0. Public API is pre-1.0.
 
 Linked work, not implemented by the boundary-reset docs:
 

@@ -138,8 +138,8 @@ jobs:
 
   # MSRV policy: the development toolchain stays pinned (rust-toolchain.toml),
   # but `rust-version` is the verified floor for dependents. 1.97.1 is set by
-  # `engram-parser` 0.3.0. `neuromod` needs 1.98.1 and `axon-encoder` needs 1.99.0, so they
-  # are not covered here; they are built on the pinned toolchain in `features`.
+  # `engram-parser` 0.3.0. `neuromod` 0.8.0 requires Rust 1.88.0, so its
+  # feature is checked here. `axon-encoder` requires 1.99.0 and is checked in `features`.
   msrv:
     name: msrv (1.97.1)
     runs-on: ubuntu-latest
@@ -159,12 +159,13 @@ jobs:
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         key: msrv
-    - name: Check default, candle and burn features at MSRV
+    - name: Check default, candle, burn and neuromod builds at MSRV
       run: |
         rustc --version
         cargo check --all-targets
         cargo check --all-targets --features candle
         cargo check --all-targets --features burn
+        cargo check --all-targets --features neuromod
 
   # Breaking changes need a `!` commit. Compares against the newest v* tag;
   # skipped until one exists (the crate is unreleased).
