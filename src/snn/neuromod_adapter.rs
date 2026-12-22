@@ -47,6 +47,9 @@ impl SeededRng {
 }
 
 /// [`SnnBackend`] over `neuromod::SpikingNetwork` (LIF + Izhikevich banks).
+///
+/// Frozen evaluation advances LIF refractory countdowns across ticks while
+/// preserving the learning state restored by neuromod's frozen step.
 pub struct NeuromodNetwork {
     network: SpikingNetwork,
     /// Modulator frame applied to every `step`/`step_frozen` call.
@@ -217,7 +220,19 @@ impl SnnBackend for NeuromodNetwork {
             }
             None => self.network.step_frozen(stimulus, &self.modulators),
         };
-        Self::into_output(result)
+        let output = Self::into_output(result)?;
+
+        // neuromod restores the pre-tick countdown after a frozen step.
+        // Consume one tick from that state, then arm the LIF neurons that fired.
+        let neurons = &mut self.network.neurons;
+        for neuron in neurons.iter_mut() {
+            neuron.refractory_remaining = neuron.refractory_remaining.saturating_sub(1);
+        }
+        for &id in &output.spikes {
+            let neuron = &mut neurons[id];
+            neuron.refractory_remaining = neuron.refractory_steps;
+        }
+        Ok(output)
     }
 
     fn reset(&mut self) {

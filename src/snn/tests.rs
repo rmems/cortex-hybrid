@@ -1439,6 +1439,39 @@ fn neuromod_adapter_step_frozen_preserves_learning_state() {
     assert_ne!(neuromod_learning_state(&net), before);
 }
 
+#[cfg(feature = "neuromod")]
+#[test]
+fn neuromod_adapter_frozen_ticks_advance_refractory_state() {
+    for seed in [None, Some(7)] {
+        let mut net = NeuromodNetwork::new(1, 0, 1).unwrap();
+        net.set_seed(seed);
+        let neuron = &mut net.network_mut().neurons[0];
+        neuron.pinned = true;
+        neuron.threshold = 0.05;
+        neuron.refractory_steps = 1;
+
+        let drive = &[1.0];
+        assert_eq!(net.step(drive).unwrap().spikes, [0]);
+        assert_eq!(net.network().neurons[0].refractory_remaining, 1);
+        let learning_before = neuromod_learning_state(&net);
+        let before_error = serde_json::to_string(net.network()).unwrap();
+
+        assert!(matches!(
+            net.step_frozen(&[]),
+            Err(CortexError::InputLengthMismatch { .. })
+        ));
+        assert_eq!(serde_json::to_string(net.network()).unwrap(), before_error);
+
+        assert!(net.step_frozen(drive).unwrap().spikes.is_empty());
+        assert_eq!(net.network().neurons[0].refractory_remaining, 0);
+        assert_eq!(net.step_frozen(drive).unwrap().spikes, [0]);
+        assert_eq!(net.network().neurons[0].refractory_remaining, 1);
+        assert!(net.step_frozen(drive).unwrap().spikes.is_empty());
+        assert_eq!(net.step_frozen(drive).unwrap().spikes, [0]);
+        assert_eq!(neuromod_learning_state(&net), learning_before);
+    }
+}
+
 /// `SpikingNetwork` is not `Clone`; its serde checkpoint is the supported copy.
 #[cfg(feature = "neuromod")]
 fn neuromod_clone(net: &NeuromodNetwork) -> NeuromodNetwork {
