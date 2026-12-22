@@ -112,6 +112,14 @@ pub enum CortexError {
     #[error("missing tensor '{name}' in model '{path}'")]
     MissingTensor { name: String, path: String },
 
+    /// Multiple router tensors matched in the first routing layer.
+    #[error("ambiguous routing tensors '{first}' and '{second}' in '{path}'")]
+    AmbiguousRoutingTensor {
+        path: String,
+        first: String,
+        second: String,
+    },
+
     // ── Forward-pass errors ───────────────────────────────────────────────
     #[error("input length mismatch: expected {expected}, got {got}")]
     InputLengthMismatch { expected: usize, got: usize },

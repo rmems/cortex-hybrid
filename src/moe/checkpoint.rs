@@ -131,6 +131,7 @@ impl MappedCheckpoint {
         matches.into_iter().map(str::to_owned).collect()
     }
 
+    #[cfg(test)]
     pub(super) fn find_first_tensor_with_suffix(&self, suffix: &str) -> Option<String> {
         self.tensor_names_with_suffix(suffix).into_iter().next()
     }
@@ -481,7 +482,7 @@ fn tensor_block_sort_key(name: &str) -> (usize, &str) {
 }
 
 /// First `blk` / `block` / `blocks` / `layer` / `layers` index in `name`.
-fn layer_ordinal(name: &str) -> usize {
+pub(super) fn layer_ordinal(name: &str) -> usize {
     let parts: Vec<&str> = name.split('.').collect();
     for pair in parts.windows(2) {
         if matches!(pair[0], "blk" | "block" | "blocks" | "layer" | "layers")

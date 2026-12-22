@@ -6,7 +6,7 @@
 //! embedding stored as `ne = [hidden, vocab]` is `[vocab, hidden]` here, the
 //! same order a Safetensors header already uses.
 
-use super::checkpoint::{MappedCheckpoint, TensorKind, TensorView};
+use super::checkpoint::{MappedCheckpoint, TensorKind, TensorView, layer_ordinal};
 use crate::error::{HybridError, Result};
 
 #[derive(Debug, Clone)]
@@ -144,14 +144,35 @@ fn resolve_routing_tensor(
     num_experts: usize,
     path: &str,
 ) -> Result<String> {
-    let routing_tensor = checkpoint
-        .find_first_tensor_with_suffix("ffn_gate_inp.weight")
-        .or_else(|| checkpoint.find_first_tensor_with_suffix("ffn_gate.weight"))
-        .ok_or_else(|| HybridError::MissingTensor {
-            name: "ffn_gate_inp.weight".into(),
+    // A dense ffn_gate.weight can pass every shape check below. Require a
+    // complete router suffix and a unique choice in the first routing layer.
+    const ROUTERS: [&str; 2] = ["ffn_gate_inp.weight", "moe.gate.weight"];
+    let mut candidates: Vec<_> = checkpoint
+        .tensor_names()
+        .filter(|name| {
+            ROUTERS.iter().any(|suffix| {
+                name.strip_suffix(suffix)
+                    .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('.'))
+            })
+        })
+        .collect();
+    candidates.sort_unstable_by_key(|name| layer_ordinal(name));
+    let Some(&routing_tensor) = candidates.first() else {
+        return Err(HybridError::MissingTensor {
+            name: ROUTERS.join(" or "),
             path: path.to_owned(),
-        })?;
-    let routing_info = checkpoint.tensor_view(&routing_tensor, path)?;
+        });
+    };
+    if let Some(&other) = candidates.get(1)
+        && layer_ordinal(other) == layer_ordinal(routing_tensor)
+    {
+        return Err(HybridError::AmbiguousRoutingTensor {
+            path: path.to_owned(),
+            first: routing_tensor.to_owned(),
+            second: other.to_owned(),
+        });
+    }
+    let routing_info = checkpoint.tensor_view(routing_tensor, path)?;
     if routing_info.kind != TensorKind::F32 || routing_info.dims.len() != 2 {
         return Err(HybridError::UnsupportedFormat(format!(
             "routing tensor '{routing_tensor}' must be rank-2 F32 in '{path}', got dims={:?} dtype={}",
@@ -171,5 +192,5 @@ fn resolve_routing_tensor(
             "routing tensor '{routing_tensor}' in '{path}' only exposes {routing_experts} experts, expected at least {num_experts}"
         )));
     }
-    Ok(routing_tensor)
+    Ok(routing_tensor.to_owned())
 }
