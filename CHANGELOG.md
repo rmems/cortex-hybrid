@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking (optional `neuromod` dependency, #189):** `NeuromodNetwork::from_network` now takes a `neuromod` 0.8 `SpikingNetwork`. In signed stimulus mode it accepts finite negative weights that can drive a LIF neuron. Re-encode 0.7 positional binary checkpoints (bincode or postcard) before upgrading. See the [neuromod 0.8 migration notes](https://github.com/Limen-Neural/neuromod/blob/v0.8.0/CHANGELOG.md#080---2026-12-14).
+
 - **Breaking (stage error payloads, RM-2093 / #105):** `UnsupportedStage.kind` and `StageParamsMismatch.expected` / `got` are `StageKindTag`; use enum patterns instead of string comparisons. `StageDTypeMismatch.expected` is `Vec<DType>` and `got` is `error::ReportedDType`: match `Stage(DType)` for shared dtypes or `BackendNative { backend, name }` for a dtype outside the shared vocabulary. Removed the unused `CortexError::MoeForward` variant. `CortexError::Msg` still covers uncategorized Candle-internal failures.
 
 - **Breaking (stage errors / `run_topology`, RM-2094 / #106):**

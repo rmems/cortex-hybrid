@@ -1302,8 +1302,8 @@ fn neuromod_adapter_rejects_blank_lif_neurons() {
         .expect("rejected");
     assert!(err.to_string().contains("neuron 3"), "{err}");
 
-    // neuromod integrates `|stimulus|`, so a negative-only neuron receives
-    // non-positive current and never reaches threshold either.
+    // Magnitude mode integrates `|stimulus| * weight`, so a negative-only
+    // neuron cannot reach threshold through input drive.
     let mut negative = neuromod::SpikingNetwork::with_dimensions(8, 0, 8);
     for (i, neuron) in negative.neurons.iter_mut().enumerate() {
         neuron.weights[i] = if i == 3 { -1.0 } else { 1.0 };
@@ -1385,6 +1385,27 @@ fn neuromod_learning_state(net: &NeuromodNetwork) -> String {
         })
         .collect();
     serde_json::to_string(&(lif, network.modulators, network.stdp_config)).unwrap()
+}
+
+#[cfg(feature = "neuromod")]
+#[test]
+fn neuromod_adapter_checks_negative_weights_by_stimulus_mode() {
+    use neuromod::{SpikingNetwork, StimulusMode};
+
+    let network = |mode| {
+        let mut network = SpikingNetwork::with_dimensions(1, 0, 1);
+        network.stimulus_mode = mode;
+        network.neurons[0].weights[0] = -1.0;
+        network
+    };
+    assert!(matches!(
+        NeuromodNetwork::from_network(network(StimulusMode::Magnitude)),
+        Err(CortexError::InvalidConfig(_))
+    ));
+    let mut signed = NeuromodNetwork::from_network(network(StimulusMode::Signed))
+        .expect("signed mode can drive the neuron")
+        .with_seed(0x5EED);
+    assert!(neuromod_spike_counts(&mut signed, &[1.0], 50)[0] > 0);
 }
 
 #[cfg(feature = "neuromod")]
