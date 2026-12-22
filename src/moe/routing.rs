@@ -60,18 +60,24 @@ pub(super) fn checkpoint_gate_scores(
     Ok(gate_scores)
 }
 
+/// Sum contiguous chunks in expert order. As in `hybrid-fusion`, each of
+/// the first `width % num_experts` experts gets one extra dimension.
 pub(super) fn synthetic_gate_scores(num_experts: usize, embedding: &[f32]) -> Vec<f32> {
-    if embedding.is_empty() {
-        return vec![0.0; num_experts];
+    if num_experts == 0 {
+        return Vec::new();
     }
     let width = embedding.len();
-    let chunk = (width / num_experts.max(1)).max(1);
-    let mut gate_scores = Vec::with_capacity(num_experts);
-    for expert_id in 0..num_experts {
-        let start = (expert_id * chunk) % width;
-        let end = (start + chunk).min(width);
-        gate_scores.push(embedding[start..end].iter().sum());
+    let base = width / num_experts;
+    let remainder = width % num_experts;
+    let mut gate_scores = vec![0.0; num_experts];
+    let mut start = 0;
+    // When experts outnumber dimensions, the remaining experts score zero.
+    for (expert_id, score) in gate_scores.iter_mut().take(width).enumerate() {
+        let end = start + base + usize::from(expert_id < remainder);
+        *score = embedding[start..end].iter().sum();
+        start = end;
     }
+    debug_assert_eq!(start, width);
     gate_scores
 }
 
@@ -329,6 +335,20 @@ mod tests {
     fn synthetic_gate_scores_on_empty_embedding_are_zero() {
         assert_eq!(synthetic_gate_scores(3, &[]), vec![0.0; 3]);
         assert!(synthetic_gate_scores(0, &[]).is_empty());
+    }
+
+    #[test]
+    fn synthetic_gate_scores_sum_each_dimension_once() {
+        // Distinct bits identify the exact inputs assigned to each expert.
+        let input = [1.0, 2.0, 4.0, 8.0, 16.0];
+        assert_eq!(synthetic_gate_scores(2, &input), [7.0, 24.0]);
+        assert_eq!(synthetic_gate_scores(2, &input[..4]), [3.0, 12.0]);
+    }
+
+    #[test]
+    fn synthetic_gate_scores_do_not_wrap_when_experts_outnumber_inputs() {
+        assert_eq!(synthetic_gate_scores(4, &[1.0, 2.0]), [1.0, 2.0, 0.0, 0.0]);
+        assert!(synthetic_gate_scores(0, &[1.0]).is_empty());
     }
 
     /// Gate value `100 * expert + dim` so every cell is distinguishable, laid

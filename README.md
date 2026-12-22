@@ -111,6 +111,13 @@ Unversioned pre-1.0 JSON and the older `strides` field must be migrated explicit
 | `RoutingMode` | `StubUniform`, `DenseSim` (default). Spiking routing moved to `snn::SpikingMoeRouter` + an `SnnBackend` adapter. |
 | `ExtractTokenOptions` | Optional resample / L2 when extracting token rows (`for_projector_forward()` matches legacy 2048 + L2). |
 
+With an empty model path, `DenseSim` uses the same synthetic gate as
+`hybrid-fusion`. Each expert sums a contiguous chunk of the embedding in
+expert ID order. For width `W` and `E` experts, each chunk has `floor(W / E)`
+elements and the first `W % E` chunks get one more. Every element contributes
+exactly once. For example, 2048 elements split across three experts as
+683, 683, and 682. Checkpoint-backed gates use the loaded weights.
+
 Top-k selection ranks finite scores descending and breaks ties by ascending expert ID. NaN scores are rejected (`NanRoutingScore`); `+Inf` ranks above all finite values and `-Inf` below them. The helper is pure: the same `(scores, top_k)` pair always produces the same expert IDs.
 
 Supported token-row dtypes, dequantized by engram-parser: `F32`, `F16`, `Q8_0`, `Q5_K`, `Q6_K`. `IQ3_S` is detected and rejected for token embeddings with a clear error so callers can fall back to `llama.cpp` prompt embeddings. Other IQ3 wire types (`IQ3_XXS` and the rest) fail the same way as any dtype engram-parser 0.3.0 does not decode. Shapes are outermost-first (`[vocab, hidden]` for token rows). Gate weights use that same row-major layout.
