@@ -813,7 +813,7 @@ fn malformed_safetensors_fails_closed() {
     let _ = remove_file(path);
 }
 
-fn load_gate_fixture(routers: &[(&str, [usize; 2])]) -> crate::error::Result<MoeRouter> {
+fn load_gate_fixture(routers: &[(&str, [usize; 2])]) -> (PathBuf, crate::error::Result<MoeRouter>) {
     // The dense MLP would select expert 0. Every actual router selects 1.
     let mut dense = [0u8; 8 * 4 * 4];
     dense[..4].copy_from_slice(&5f32.to_le_bytes());
@@ -840,15 +840,16 @@ fn load_gate_fixture(routers: &[(&str, [usize; 2])]) -> crate::error::Result<Moe
     let label = format!("gate-binding-{:?}", std::thread::current().id());
     let path = write_temp_file_with_extension(&bytes, &label, "safetensors");
     let result = MoeRouter::load_with_mode(path.to_str().unwrap(), 0, 1, RoutingMode::DenseSim);
-    let _ = remove_file(path);
-    result
+    let _ = remove_file(&path);
+    (path, result)
 }
 
 #[test]
 fn gate_binding_uses_router_over_dense_mlp() {
     for name in ["blk.1.moe.gate.weight", "blk.1.ffn_gate_inp.weight"] {
         for dims in [[2, 4], [4, 2]] {
-            let router = load_gate_fixture(&[(name, dims)]).unwrap();
+            let (_, result) = load_gate_fixture(&[(name, dims)]);
+            let router = result.unwrap();
             assert_eq!(router.routing_tensor_name(), name);
             let output = router.forward(&[1.0; EMBEDDING_DIM]).unwrap();
             assert_eq!(output.selected_experts, [1]);
@@ -859,12 +860,12 @@ fn gate_binding_uses_router_over_dense_mlp() {
 #[test]
 fn gate_binding_rejects_dense_only_and_partial_matches() {
     assert!(matches!(
-        load_gate_fixture(&[]),
+        load_gate_fixture(&[]).1,
         Err(HybridError::MissingTensor { .. })
     ));
     for name in ["blk.1.not_moe.gate.weight", "blk.1.not_ffn_gate_inp.weight"] {
         assert!(matches!(
-            load_gate_fixture(&[(name, [2, 4])]),
+            load_gate_fixture(&[(name, [2, 4])]).1,
             Err(HybridError::MissingTensor { .. })
         ));
     }
@@ -872,22 +873,35 @@ fn gate_binding_rejects_dense_only_and_partial_matches() {
 
 #[test]
 fn gate_binding_prefers_lowest_layer_across_router_names() {
-    let router = load_gate_fixture(&[
+    let (_, result) = load_gate_fixture(&[
         ("blk.1.ffn_gate_inp.weight", [2, 4]),
         ("blk.0.moe.gate.weight", [2, 4]),
-    ])
-    .unwrap();
+    ]);
+    let router = result.unwrap();
     assert_eq!(router.routing_tensor_name(), "blk.0.moe.gate.weight");
 }
 
 #[test]
 fn gate_binding_rejects_competing_routers_in_one_layer() {
-    let result = load_gate_fixture(&[
+    let (fixture_path, result) = load_gate_fixture(&[
         ("blk.1.ffn_gate_inp.weight", [2, 4]),
         ("blk.1.moe.gate.weight", [2, 4]),
     ]);
-    assert!(
-        matches!(result, Err(HybridError::UnsupportedFormat(message)) if message.contains("ambiguous"))
+    let error = result.err().expect("accepted competing routers");
+    let HybridError::AmbiguousRoutingTensor {
+        path,
+        first,
+        second,
+    } = error
+    else {
+        panic!("expected an ambiguous routing tensor error, got {error:?}");
+    };
+    assert_eq!(path, fixture_path.to_str().unwrap());
+    let mut names = [first.as_str(), second.as_str()];
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        ["blk.1.ffn_gate_inp.weight", "blk.1.moe.gate.weight"]
     );
 }
 

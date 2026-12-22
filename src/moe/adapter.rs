@@ -163,12 +163,14 @@ fn resolve_routing_tensor(
             path: path.to_owned(),
         });
     };
-    if let Some(other) = candidates.get(1)
+    if let Some(&other) = candidates.get(1)
         && layer_ordinal(other) == layer_ordinal(routing_tensor)
     {
-        return Err(HybridError::UnsupportedFormat(format!(
-            "ambiguous routing tensors '{routing_tensor}' and '{other}' in '{path}'"
-        )));
+        return Err(HybridError::AmbiguousRoutingTensor {
+            path: path.to_owned(),
+            first: routing_tensor.to_owned(),
+            second: other.to_owned(),
+        });
     }
     let routing_info = checkpoint.tensor_view(routing_tensor, path)?;
     if routing_info.kind != TensorKind::F32 || routing_info.dims.len() != 2 {
