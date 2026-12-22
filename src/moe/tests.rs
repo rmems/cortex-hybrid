@@ -159,7 +159,7 @@ fn load_with_empty_path_still_defaults_to_dense_sim_stub_router() {
 #[test]
 fn synthetic_router_covers_both_ends_of_each_uneven_partition() {
     let model = MoeRouter::load("", 3, 1).unwrap();
-    // 2048 / 3 gives lengths 683, 683, 682. Floor-sized chunks dropped 2046 and 2047.
+    // Chunk lengths 683, 683, 682 put dimensions 2046 and 2047 in expert 2.
     for (dim, expert) in [
         (0, 0),
         (2047, 2),
