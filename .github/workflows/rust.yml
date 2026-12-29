@@ -105,7 +105,8 @@ jobs:
       run: cargo doc --no-deps
 
   # Every feature on its own, plus the default set, must build, pass clippy
-  # and pass tests. `--all-features` in `build` only covers the union.
+  # and pass tests. Check isolated docs too, since the union can hide broken
+  # cross-feature links.
   features:
     name: features (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -135,6 +136,11 @@ jobs:
       run: cargo clippy --all-targets ${{ matrix.flags }} -- -D warnings
     - name: Test
       run: cargo test ${{ matrix.flags }}
+    - name: Rustdoc, isolated feature (-D warnings)
+      if: matrix.name != 'default' && matrix.name != 'no-default'
+      env:
+        RUSTDOCFLAGS: -D warnings
+      run: cargo doc --no-deps ${{ matrix.flags }}
 
   # MSRV policy: the development toolchain stays pinned (rust-toolchain.toml),
   # but `rust-version` is the verified floor for dependents. 1.97.1 is set by
